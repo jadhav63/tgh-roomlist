@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tombstone Grand Hotel Room List</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f6f2e8;
+      margin: 0;
+      padding: 0;
+      color: #333;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: #002e5d;
+      color: white;
+      padding: 10px 20px;
+    }
+    header img {
+      height: 50px;
+    }
+    header h1 {
+      font-size: 20px;
+      margin: 0;
+      text-align: center;
+      flex-grow: 1;
+    }
+    main {
+      padding: 20px;
+    }
+    .upload-section {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 15px;
+      flex-wrap: wrap;
+    }
+    input[type="file"] {
+      background: white;
+      padding: 5px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+    button {
+      background-color: #002e5d;
+      color: white;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #014b8c;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background-color: white;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    th {
+      background-color: #d9e1f2;
+    }
+    td[contenteditable="true"]:focus {
+      background-color: #f0f8ff;
+      outline: none;
+    }
+    @media (max-width: 768px) {
+      table {
+        font-size: 12px;
+      }
+      header img {
+        height: 35px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="https://upload.wikimedia.org/wikipedia/en/3/3d/Baymont_by_Wyndham_logo.svg" alt="Baymont Logo">
+    <h1>Tombstone Grand Hotel – Room List</h1>
+    <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Wyndham_logo.svg/2560px-Wyndham_logo.svg.png" alt="Tombstone Grand Logo">
+  </header>
+
+  <main>
+    <div class="upload-section">
+      <input type="file" id="pdfUpload" accept="application/pdf" />
+      <input type="file" id="csvUpload" accept=".csv" />
+      <button id="saveCsv">Save CSV</button>
+    </div>
+
+    <table id="roomTable">
+      <thead>
+        <tr>
+          <th>Room</th>
+          <th>Room Type</th>
+          <th>Housekeeping Status</th>
+          <th>Occupancy Status</th>
+          <th>Guest Status</th>
+          <th>Check-In</th>
+          <th>Check-Out</th>
+          <th>OOO/OOI Notes</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.12.313/pdf.min.js"></script>
+  <script>
+    const table = document.getElementById("roomTable").querySelector("tbody");
+    const pdfUpload = document.getElementById("pdfUpload");
+    const csvUpload = document.getElementById("csvUpload");
+    const saveCsv = document.getElementById("saveCsv");
+
+    function loadFromLocal() {
+      const saved = localStorage.getItem("roomListData");
+      if (saved) {
+        table.innerHTML = saved;
+        makeEditable();
+      }
+    }
+
+    function makeEditable() {
+      const cells = table.querySelectorAll("td");
+      cells.forEach(td => {
+        td.contentEditable = "true";
+        td.addEventListener("input", saveToLocal);
+      });
+    }
+
+    function saveToLocal() {
+      localStorage.setItem("roomListData", table.innerHTML);
+    }
+
+    function downloadCSV() {
+      let csv = "Room,Room Type,Housekeeping Status,Occupancy Status,Guest Status,Check-In,Check-Out,OOO/OOI Notes\n";
+      document.querySelectorAll("#roomTable tbody tr").forEach(row => {
+        let cols = row.querySelectorAll("td");
+        let data = Array.from(cols).map(td => td.innerText.replace(/,/g, " ")).join(",");
+        csv += data + "\n";
+      });
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "room_list.csv";
+      a.click();
+    }
+
+    async function parsePDF(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      let text = "";
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        text += content.items.map(item => item.str).join(" ") + "\n";
+      }
+      const rows = text.match(/\d{3}\s+[A-Z0-9]+\s+(Dirty|Clean)\s+(Occupied|Vacant)\s+(Stay Overs|Departures|OOO|OOI)?\s+[A-Za-z0-9\s]*\s+Nov\s+\d+\s+Nov\s+\d+/g);
+      if (!rows) return alert("No valid rows found in PDF.");
+      table.innerHTML = "";
+      rows.forEach(r => {
+        const parts = r.split(/\s+/);
+        const row = document.createElement("tr");
+        for (let i = 0; i < 8; i++) {
+          const td = document.createElement("td");
+          td.textContent = parts[i] || "";
+          row.appendChild(td);
+        }
+        table.appendChild(row);
+      });
+      makeEditable();
+      saveToLocal();
+    }
+
+    function parseCSV(file) {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const lines = e.target.result.split("\n").slice(1);
+        table.innerHTML = "";
+        lines.forEach(line => {
+          if (!line.trim()) return;
+          const cols = line.split(",");
+          const row = document.createElement("tr");
+          cols.forEach(c => {
+            const td = document.createElement("td");
+            td.textContent = c.trim();
+            row.appendChild(td);
+          });
+          table.appendChild(row);
+        });
+        makeEditable();
+        saveToLocal();
+      };
+      reader.readAsText(file);
+    }
+
+    pdfUpload.addEventListener("change", e => {
+      if (e.target.files[0]) parsePDF(e.target.files[0]);
+    });
+    csvUpload.addEventListener("change", e => {
+      if (e.target.files[0]) parseCSV(e.target.files[0]);
+    });
+    saveCsv.addEventListener("click", downloadCSV);
+    loadFromLocal();
+  </script>
+</body>
+</html>
